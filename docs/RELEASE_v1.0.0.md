@@ -33,8 +33,8 @@ Todos os motores nativos (`Real-ESRGAN Vulkan`, `libvips`, `PDFium`, `Tesseract 
 
 ## Documentação
 
-- [Manual Completo em Markdown](docs/MANUAL.md)
-- [Manual Oficial Ilustrado em PDF](docs/Manual-Captura-Upscale-Studio.pdf)
+- [Manual Completo em Markdown](https://github.com/marcioandrei/Captura-Upscale-Studio/blob/main/docs/MANUAL.md)
+- [Manual Oficial Ilustrado em PDF](https://github.com/marcioandrei/Captura-Upscale-Studio/blob/main/docs/Manual-Captura-Upscale-Studio.pdf)
 
 ---
 
