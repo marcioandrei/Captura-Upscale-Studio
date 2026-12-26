@@ -319,8 +319,55 @@ button {
   opacity: 0;
   transition: opacity 0.14s ease;
 }
-.thumb-card:hover .thumb-actions {
+.thumb-card:hover .thumb-actions,
+.thumb-card:focus-within .thumb-actions {
   opacity: 1;
+}
+
+/* Direct thumbnail position input between move arrows */
+.thumb-pos-input {
+  border-radius: 4px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: center;
+  padding: 0 3px;
+  outline: none;
+  flex-shrink: 0;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, background 0.12s ease;
+}
+.thumb-pos-input:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.thumb-pos-input-card {
+  height: 20px;
+  font-size: 10.5px;
+  background: var(--bg-base);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+.thumb-pos-input-card:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.thumb-pos-input-card:focus {
+  border-color: var(--accent);
+  background: var(--bg-elevated);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.thumb-pos-input-tray {
+  height: 17px;
+  font-size: 10px;
+  background: rgba(30, 41, 59, 0.95);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.45);
+}
+.thumb-pos-input-tray:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.thumb-pos-input-tray:focus {
+  border-color: var(--accent);
+  background: #0f172a;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.38);
 }
 
 /* Stage Left / Right Navigation Arrows (Feature B) */

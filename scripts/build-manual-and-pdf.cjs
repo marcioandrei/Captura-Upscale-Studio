@@ -982,7 +982,7 @@ function buildEditorialManualHtml() {
   </p>
   <ul>
     <li><strong>Palco Central e Navegação Rápida:</strong> exibe a página ativa com zoom ajustável (<code>Ajustar</code> a <code>200%</code>), setas circulares flutuantes à esquerda e à direita da página e navegação por teclado usando <code>PgUp</code>, <code>PgDn</code>, <code>←</code> e <code>→</code>.</li>
-    <li><strong>Bandeja Inferior Redimensionável:</strong> arraste a alça horizontal no topo da bandeja para ampliar o tamanho das miniaturas (duplo clique restaura a altura padrão de <code>118 px</code>, que também é restaurada a cada abertura do app). A bandeja rola automaticamente para exibir sempre a última imagem capturada.</li>
+    <li><strong>Bandeja Inferior Redimensionável e Inserção Sequencial:</strong> arraste a alça horizontal no topo da bandeja para ampliar as miniaturas (duplo clique restaura <code>118 px</code>). Ao selecionar qualquer miniatura, as novas capturas passam a entrar em sequência imediatamente a partir dela; além disso, você pode digitar o número da posição diretamente entre as setas <code>&lt; [N] &gt;</code> para mover páginas rápido.</li>
     <li><strong>Barra Superior Responsiva com Menu <code>+N ▾ Mais</code>:</strong> ao estreitar a janela (até <code>760 px</code>), os botões secundários compactam seus rótulos automaticamente e todas as ferramentas que não couberem na largura atual ficam acessíveis com 1 clique no botão <strong><code>+N ▾ Mais</code></strong>.</li>
   </ul>
 
@@ -1053,7 +1053,7 @@ function buildEditorialManualHtml() {
   </p>
   <ul>
     <li><strong>Importar PDF Existente (Motor PDFium):</strong> clique em <strong>Importar PDF</strong> na barra superior (ou arraste qualquer arquivo <code>.pdf</code> para a janela). Todas as páginas são renderizadas em alta definição diretamente para a bandeja, permitindo cortar bordas escuras em lote, limpar o fundo com Efeito Scanner, aplicar Upscaling 2x/4x e exportar um novo PDF limpo com OCR.</li>
-    <li><strong>Modo Mesa de Luz (Grade Completa):</strong> clique em <strong>Mesa de Luz</strong> na barra superior ou na barra de status inferior para transformar o palco em uma mesa de montagem com todas as páginas. Ajuste o tamanho dos cartões (<em>Compacto</em>, <em>Médio</em>, <em>Grande</em>), selecione faixas com <code>Ctrl</code> ou <code>Shift + Clique</code>, arraste para reordenar, gire ou limpe o fundo em lote e dê <strong>duplo clique</strong> em qualquer cartão para editá-lo individualmente.</li>
+    <li><strong>Modo Mesa de Luz (Grade Completa):</strong> clique em <strong>Mesa de Luz</strong> na barra superior ou na barra de status inferior para transformar o palco em uma mesa de montagem com todas as páginas. Ajuste o tamanho dos cartões (<em>Compacto</em>, <em>Médio</em>, <em>Grande</em>), selecione faixas com <code>Ctrl</code> ou <code>Shift + Clique</code>, arraste para reordenar ou <strong>digite diretamente o número da posição</strong> entre as setas <code>&lt; [N] &gt;</code> do cartão, gire/limpe o fundo em lote e dê <strong>duplo clique</strong> para editar individualmente.</li>
   </ul>
 
   <div class="figure">
@@ -1449,6 +1449,7 @@ app.whenReady().then(async () => {
     });
     ipcMain.handle('capture:pauseHotkey', async () => {});
     ipcMain.handle('session:saveItems', async () => true);
+    ipcMain.handle('session:setActiveItem', async () => true);
     ipcMain.handle('item:updateAnnotations', async (_e, id, anns) => {
       const found = demoItems.find((x) => x.id === id);
       return found ? { ...found, annotations: anns } : null;

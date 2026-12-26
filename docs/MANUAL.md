@@ -69,9 +69,10 @@ O ambiente principal divide-se em quatro áreas integradas:
 1. **Barra de Ferramentas Superior:** reúne captura, projetos, importação, modo Mesa de Luz, ferramentas de anotação estilo Snagit, recorte, comparador Antes/Depois, rotação, limpeza Scanner, extração rápida de texto OCR, Desfazer/Refazer, cópia rápida, temas e exportação.
 2. **Palco Central de Visualização:** exibe a página ativa com zoom dinâmico (`Ajustar` até `200%`), **setas flutuantes laterais (`◀` e `▶`)** e suporte às teclas `PgUp`, `PgDn`, `←` e `→`.
 3. **Painel Lateral Direito (4 Abas):** organiza os controles detalhados em **Captura**, **Recorte**, **Upscale** e **PDF/OCR** (pode ser recolhido na barra de status para ampliar a área útil).
-4. **Bandeja Inferior Redimensionável:**
+4. **Bandeja Inferior Redimensionável, Inserção Sequencial e Salto Direto de Posição:**
    - Arraste a borda superior da bandeja para aumentar ou reduzir a altura das miniaturas conforme sua preferência (duplo clique na alça restaura a altura padrão de `118 px`, que também é restabelecida automaticamente a cada abertura do programa).
-   - A bandeja desloca-se automaticamente para a direita sempre que uma nova captura entra, mantendo a última página capturada visível.
+   - **Inserção sequencial a partir da miniatura selecionada:** ao clicar em qualquer miniatura (ex.: página `#120`), a próxima captura — e todas as seguintes em sequência — são inseridas imediatamente após ela (`#121`, `#122`, `#123`...), deslocando a bandeja suavemente para acompanhar a captura atual. Quando a última miniatura está selecionada, as novas capturas continuam normalmente ao final.
+   - **Mover digitando o número da posição (`< [N] >`):** entre as setas de movimentação (`<` e `>`) de cada miniatura (tanto na bandeja inferior quanto na Mesa de Luz), digite diretamente o número da posição desejada (ex.: `12`) e pressione `Enter` para reposicionar páginas instantaneamente em projetos com centenas de capturas.
 
 ![Visão Geral do Editor e Aba Captura](screenshots/02-editor-captura.png)  
 *Figura 2 — Estúdio principal exibindo página acadêmica no palco central, setas laterais de navegação, bandeja inferior com miniaturas identificadas por selos e aba lateral de Captura.*
@@ -152,8 +153,9 @@ Para livros e apostilas com dezenas ou centenas de páginas, clique em **Mesa de
 *Figura 5 — Modo Mesa de Luz com controle de tamanho dos cartões (Compacto, Médio, Grande), seleção múltipla, reordenação por arraste e ações rápidas em lote.*
 
 - Selecione páginas individuais, intervalos (`Shift + Clique`), páginas alternadas (`Ctrl + Clique`) ou clique em **Todas** / **Inverter**.
+- **Inserção sequencial no meio do projeto:** clique na página após a qual deseja inserir páginas faltantes e inicie a captura (`F9`, rolagem, sequência ou colagem `Ctrl + V`) — as novas páginas entrarão exatamente a partir desse ponto.
 - Execute **rotação (`-90°` / `+90°`)**, **Limpeza de Fundo (Scanner)** ou **Exclusão** em lote sobre todas as selecionadas.
-- **Arraste e solte** qualquer cartão na grade para alterar a ordem das páginas, e dê **duplo clique** em um cartão para abri-lo imediatamente na visualização de página única.
+- **Reordenação rápida em grandes volumes:** **arraste e solte** os cartões na grade, use as setas `<` e `>`, ou **digite diretamente o número da nova posição** na caixa localizada entre as setas `< [N] >` de qualquer miniatura e pressione `Enter`. Dê **duplo clique** em um cartão para abri-lo imediatamente na visualização de página única.
 
 ---
 

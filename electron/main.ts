@@ -111,6 +111,7 @@ let scrollAbortRequested = false;
 const autoSeqController = new AutoSequenceController();
 
 let sessionItems: CaptureItem[] = [];
+let activeAnchorItemId: string | null = null;
 
 const DEFAULT_SCROLL_CONFIG: ScrollCaptureConfig = {
   sliceMode: 'standard',
@@ -245,6 +246,8 @@ function loadPersistedState(): void {
             lastSyncedSourceByDest.set(it.projectSyncedPath, it.activePath);
           }
         }
+        activeAnchorItemId =
+          sessionItems.length > 0 ? sessionItems[sessionItems.length - 1].id : null;
       }
     }
   } catch (err) {
@@ -324,27 +327,65 @@ function syncActiveProjectFolder(): void {
       }
     }
 
+    const padDigits = Math.max(3, String(sessionItems.length).length);
     const desiredByIndex: Array<{ item: CaptureItem; destPath: string }> = [];
     const desiredPaths = new Set<string>();
 
     sessionItems.forEach((item, idx) => {
       const cleanStem =
-        sanitizeFolderOrFileStem(item.name.replace(/^\d{3}_/, '')) || 'Pagina';
-      const fileName = `${String(idx + 1).padStart(3, '0')}_${cleanStem}.png`;
+        sanitizeFolderOrFileStem(item.name.replace(/^\d{3,}_/, '')) || 'Pagina';
+      const idxPrefix = String(idx + 1).padStart(padDigits, '0');
+      const fileName = `${idxPrefix}_${cleanStem}.png`;
       let destPath = path.join(activeProject!.folderPath, fileName);
       if (desiredPaths.has(destPath)) {
         destPath = path.join(
           activeProject!.folderPath,
-          `${String(idx + 1).padStart(3, '0')}_${cleanStem}_${item.id.slice(-4)}.png`
+          `${idxPrefix}_${cleanStem}_${item.id.slice(-4)}.png`
         );
       }
       desiredPaths.add(destPath);
       desiredByIndex.push({ item, destPath });
     });
 
-    // Remove deleted/renamed project PNGs that are no longer in the tray
+    // Phase 1: Collision-safe 2-phase rename for unchanged images that only shifted index!
+    // Avoids copying hundreds of megabytes when inserting or moving pages in 500+ page projects.
+    const unchangedInPlace = new Set<string>();
+    const pendingRenames: Array<{
+      item: CaptureItem;
+      tempPath: string;
+      destPath: string;
+    }> = [];
+
+    for (const { item, destPath } of desiredByIndex) {
+      const oldPath = item.projectSyncedPath;
+      const isAlreadySyncedContent =
+        Boolean(oldPath) &&
+        oldPath!.startsWith(activeProject.folderPath) &&
+        lastSyncedSourceByDest.get(oldPath!) === item.activePath &&
+        fs.existsSync(oldPath!);
+
+      if (!isAlreadySyncedContent) continue;
+
+      if (oldPath === destPath) {
+        unchangedInPlace.add(destPath);
+      } else {
+        const tempPath = path.join(
+          activeProject.folderPath,
+          `.__sync_mv_${item.id}.png`
+        );
+        try {
+          fs.renameSync(oldPath!, tempPath);
+          lastSyncedSourceByDest.delete(oldPath!);
+          pendingRenames.push({ item, tempPath, destPath });
+        } catch {
+          // Fallback to copy in Phase 3 if file was temporarily locked
+        }
+      }
+    }
+
+    // Remove deleted/stale project PNGs that are not staying in place
     for (const oldP of previousPaths) {
-      if (!desiredPaths.has(oldP)) {
+      if (!unchangedInPlace.has(oldP)) {
         lastSyncedSourceByDest.delete(oldP);
         if (fs.existsSync(oldP)) {
           try {
@@ -356,14 +397,34 @@ function syncActiveProjectFolder(): void {
       }
     }
 
-    // Write only new or updated page PNGs
-    for (const { item, destPath } of desiredByIndex) {
-      const alreadySame =
-        lastSyncedSourceByDest.get(destPath) === item.activePath &&
-        fs.existsSync(destPath);
-      if (!alreadySame && fs.existsSync(item.activePath)) {
-        fs.copyFileSync(item.activePath, destPath);
+    // Phase 2: Finalize metadata-only renames into their new numbered slots
+    for (const { item, tempPath, destPath } of pendingRenames) {
+      try {
+        fs.renameSync(tempPath, destPath);
         lastSyncedSourceByDest.set(destPath, item.activePath);
+        item.projectSyncedPath = destPath;
+        unchangedInPlace.add(destPath);
+      } catch {
+        if (fs.existsSync(tempPath)) {
+          try {
+            fs.unlinkSync(tempPath);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+
+    // Phase 3: Copy only genuinely new or modified page PNGs
+    for (const { item, destPath } of desiredByIndex) {
+      if (!unchangedInPlace.has(destPath)) {
+        const alreadySame =
+          lastSyncedSourceByDest.get(destPath) === item.activePath &&
+          fs.existsSync(destPath);
+        if (!alreadySame && fs.existsSync(item.activePath)) {
+          fs.copyFileSync(item.activePath, destPath);
+          lastSyncedSourceByDest.set(destPath, item.activePath);
+        }
       }
       item.projectSyncedPath = destPath;
     }
@@ -511,11 +572,18 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+interface CreatedCaptureResult {
+  item: CaptureItem;
+  insertAfterId: string | null;
+  insertedIndex: number;
+}
+
 async function createCaptureItemFromPngBuffer(
   pngBuffer: Buffer,
   customLabel?: string,
-  deferPersist = false
-): Promise<CaptureItem> {
+  deferPersist = false,
+  explicitInsertAfterId?: string | null
+): Promise<CreatedCaptureResult> {
   const dir = getSessionStorageDir();
   const id = `cap_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const origPath = path.join(dir, `${id}_orig.png`);
@@ -550,11 +618,25 @@ async function createCaptureItemFromPngBuffer(
     future: [],
   };
 
-  sessionItems.push(item);
+  const targetAnchorId =
+    explicitInsertAfterId !== undefined ? explicitInsertAfterId : activeAnchorItemId;
+  const anchorIdx = targetAnchorId
+    ? sessionItems.findIndex((i) => i.id === targetAnchorId)
+    : -1;
+  const insertIdx = anchorIdx >= 0 ? anchorIdx + 1 : sessionItems.length;
+  const usedAnchorId = anchorIdx >= 0 ? sessionItems[anchorIdx].id : null;
+
+  sessionItems.splice(insertIdx, 0, item);
+  activeAnchorItemId = item.id;
+
   if (!deferPersist) {
     persistSession();
   }
-  return item;
+  return {
+    item,
+    insertAfterId: usedAnchorId,
+    insertedIndex: insertIdx,
+  };
 }
 
 function showFloatingToast(
@@ -718,16 +800,17 @@ async function executeInstantLockedCapture(triggeredFromInsideEditor: boolean): 
       .png()
       .toBuffer();
 
-    const item = await createCaptureItemFromPngBuffer(croppedBuf);
+    const { item, insertAfterId, insertedIndex } =
+      await createCaptureItemFromPngBuffer(croppedBuf);
 
     if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('capture:newItem', item);
+      mainWindow.webContents.send('capture:newItem', item, insertAfterId);
     }
 
     showFloatingToast(
       {
-        title: `Página ${sessionItems.length} capturada!`,
-        subtitle: `Captura em série • ${item.width} × ${item.height} px`,
+        title: `Página ${insertedIndex + 1} capturada!`,
+        subtitle: `Total: ${sessionItems.length} pág. • ${item.width} × ${item.height} px`,
         variant: 'capture',
       },
       display.id,
@@ -813,9 +896,14 @@ async function executeScrollCaptureWorkflow(
         slicedPngBuffers.length > 1
           ? `Rolagem_P${String(i + 1).padStart(2, '0')}`
           : undefined;
-      const item = await createCaptureItemFromPngBuffer(slicedPngBuffers[i], label);
+      const isLastSlice = i === slicedPngBuffers.length - 1;
+      const { item, insertAfterId } = await createCaptureItemFromPngBuffer(
+        slicedPngBuffers[i],
+        label,
+        !isLastSlice
+      );
       if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('capture:newItem', item);
+        mainWindow.webContents.send('capture:newItem', item, insertAfterId);
       }
     }
   } catch (err) {
@@ -881,9 +969,10 @@ async function startAutoSequenceCapture(): Promise<{ ok: boolean; error?: string
         return snap.pngBuffer;
       },
       onCaptureCroppedPng: async (croppedPng) => {
-        const item = await createCaptureItemFromPngBuffer(croppedPng);
+        const { item, insertAfterId } =
+          await createCaptureItemFromPngBuffer(croppedPng);
         if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('capture:newItem', item);
+          mainWindow.webContents.send('capture:newItem', item, insertAfterId);
         }
       },
       onStatusUpdate: (st) => {
@@ -1185,6 +1274,7 @@ function setupIpcHandlers(): void {
 
         if (params.clearCurrentTray) {
           sessionItems = [];
+          activeAnchorItemId = null;
         } else {
           for (const it of sessionItems) {
             it.projectSyncedPath = undefined;
@@ -1240,6 +1330,7 @@ function setupIpcHandlers(): void {
     recordRecentProject(activeProject);
     lastSyncedSourceByDest.clear();
     sessionItems = [];
+    activeAnchorItemId = null;
 
     if (entries.length > 0) {
       await importFilesIntoSession(entries);
@@ -1317,7 +1408,19 @@ function setupIpcHandlers(): void {
 
   ipcMain.handle('session:saveItems', async (_e, items: CaptureItem[]) => {
     sessionItems = items;
+    if (
+      activeAnchorItemId &&
+      !sessionItems.some((i) => i.id === activeAnchorItemId)
+    ) {
+      activeAnchorItemId =
+        sessionItems.length > 0 ? sessionItems[sessionItems.length - 1].id : null;
+    }
     persistSession();
+    return true;
+  });
+
+  ipcMain.handle('session:setActiveItem', async (_e, itemId: string | null) => {
+    activeAnchorItemId = itemId;
     return true;
   });
 
@@ -1503,9 +1606,10 @@ function setupIpcHandlers(): void {
             .extract({ left, top, width, height })
             .png()
             .toBuffer();
-          const item = await createCaptureItemFromPngBuffer(cropped);
+          const { item, insertAfterId } =
+            await createCaptureItemFromPngBuffer(cropped);
           if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('capture:newItem', item);
+            mainWindow.webContents.send('capture:newItem', item, insertAfterId);
           }
         }
       } else if (payload.purpose === 'reposition-lock') {
@@ -1541,10 +1645,11 @@ function setupIpcHandlers(): void {
           .extract({ left, top, width, height })
           .png()
           .toBuffer();
-        const item = await createCaptureItemFromPngBuffer(cropped);
+        const { item, insertAfterId } =
+          await createCaptureItemFromPngBuffer(cropped);
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('capture:configUpdated', captureConfig);
-          mainWindow.webContents.send('capture:newItem', item);
+          mainWindow.webContents.send('capture:newItem', item, insertAfterId);
         }
       }
     } catch (err) {
@@ -1591,7 +1696,8 @@ function setupIpcHandlers(): void {
     try {
       const base64 = dataUrl.replace(/^data:image\/\w+;base64,/, '');
       const buf = Buffer.from(base64, 'base64');
-      return await createCaptureItemFromPngBuffer(buf);
+      const { item } = await createCaptureItemFromPngBuffer(buf);
+      return item;
     } catch (err) {
       console.error('Clipboard import failed:', err);
       return null;
@@ -1602,19 +1708,39 @@ function setupIpcHandlers(): void {
     const src = sessionItems.find((i) => i.id === itemId);
     if (!src || !fs.existsSync(src.activePath)) return null;
     const buf = fs.readFileSync(src.activePath);
-    const copy = await createCaptureItemFromPngBuffer(buf, `${src.name}_copia`);
-    return copy;
+    const { item } = await createCaptureItemFromPngBuffer(
+      buf,
+      `${src.name}_copia`,
+      false,
+      src.id
+    );
+    return item;
   });
 
   ipcMain.handle('item:deleteMany', async (_e, itemIds: string[]) => {
     const idSet = new Set(itemIds);
+    const prevAnchorIdx = activeAnchorItemId
+      ? sessionItems.findIndex((i) => i.id === activeAnchorItemId)
+      : -1;
     sessionItems = sessionItems.filter((i) => !idSet.has(i.id));
+    if (activeAnchorItemId && idSet.has(activeAnchorItemId)) {
+      if (sessionItems.length === 0) {
+        activeAnchorItemId = null;
+      } else {
+        const fallbackIdx = Math.max(
+          0,
+          Math.min(sessionItems.length - 1, prevAnchorIdx - 1)
+        );
+        activeAnchorItemId = sessionItems[fallbackIdx].id;
+      }
+    }
     persistSession();
     return true;
   });
 
   ipcMain.handle('session:clear', async () => {
     sessionItems = [];
+    activeAnchorItemId = null;
     persistSession();
     try {
       const dir = getSessionStorageDir();
@@ -2154,7 +2280,11 @@ async function importFilesIntoSession(filePaths: string[]): Promise<CaptureItem[
             });
             const pngBuf = fs.readFileSync(pagePngPath);
             const pageLabel = `${baseName}_P${String(pIdx + 1).padStart(3, '0')}`;
-            const item = await createCaptureItemFromPngBuffer(pngBuf, pageLabel, true);
+            const { item } = await createCaptureItemFromPngBuffer(
+              pngBuf,
+              pageLabel,
+              true
+            );
             created.push(item);
           }
         } catch (pdfErr) {
@@ -2183,7 +2313,11 @@ async function importFilesIntoSession(filePaths: string[]): Promise<CaptureItem[
           });
         }
         const pngBuf = await sharp(fp).png().toBuffer();
-        const item = await createCaptureItemFromPngBuffer(pngBuf, baseName, true);
+        const { item } = await createCaptureItemFromPngBuffer(
+          pngBuf,
+          baseName,
+          true
+        );
         created.push(item);
       } catch (err) {
         console.warn('Skipping unreadable image file:', fp, err);

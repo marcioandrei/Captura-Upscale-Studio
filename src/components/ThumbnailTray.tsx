@@ -6,6 +6,7 @@ import {
   Plus,
   Trash2,
 } from 'lucide-react';
+import { ThumbnailPositionInput } from './ThumbnailPositionInput';
 import type { CaptureItem } from '../types';
 
 export const DEFAULT_TRAY_HEIGHT = 118;
@@ -22,6 +23,7 @@ interface ThumbnailTrayProps {
   onToggleCheckbox: (id: string) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
   onMoveStep: (index: number, delta: -1 | 1) => void;
+  onMoveToPosition: (fromIndex: number, targetOneBasedPosition: number) => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
   onImportClick: () => void;
@@ -37,44 +39,46 @@ export const ThumbnailTray: React.FC<ThumbnailTrayProps> = ({
   onToggleCheckbox,
   onReorder,
   onMoveStep,
+  onMoveToPosition,
   onDuplicate,
   onDelete,
   onImportClick,
 }) => {
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [overIdx, setOverIdx] = useState<number | null>(null);
+  const [editingPosId, setEditingPosId] = useState<string | null>(null);
   const [resizing, setResizing] = useState(false);
   const resizeStartRef = useRef<{ startY: number; startHeight: number } | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
-  const prevItemsCountRef = useRef<number>(items.length);
 
-  // Feature C: Auto-scroll tray to the end whenever new capture(s) are added!
-  useEffect(() => {
-    const strip = stripRef.current;
-    if (!strip) return;
-    if (items.length > prevItemsCountRef.current) {
-      requestAnimationFrame(() => {
-        if (stripRef.current) {
-          stripRef.current.scrollTo({
-            left: stripRef.current.scrollWidth,
-            behavior: 'smooth',
-          });
-        }
-      });
-    }
-    prevItemsCountRef.current = items.length;
-  }, [items.length]);
+  const activeIdx = activeId ? items.findIndex((i) => i.id === activeId) : -1;
 
-  // Also ensure the active thumbnail stays scrolled into view when navigating with Left/Right arrows!
+  // Keep the active thumbnail (including newly inserted captures right after a selected thumbnail,
+  // or thumbnails moved to a new typed position) smoothly visible in the horizontal strip!
   useEffect(() => {
     if (!activeId || !stripRef.current) return;
-    const activeEl = stripRef.current.querySelector(
-      `[data-thumb-id="${activeId}"]`
-    ) as HTMLElement | null;
-    if (activeEl) {
-      activeEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
-    }
-  }, [activeId]);
+    requestAnimationFrame(() => {
+      const strip = stripRef.current;
+      if (!strip) return;
+      if (items.length > 0 && activeId === items[items.length - 1].id) {
+        strip.scrollTo({
+          left: strip.scrollWidth,
+          behavior: 'smooth',
+        });
+        return;
+      }
+      const activeEl = strip.querySelector(
+        `[data-thumb-id="${activeId}"]`
+      ) as HTMLElement | null;
+      if (activeEl) {
+        activeEl.scrollIntoView({
+          behavior: 'smooth',
+          block: 'nearest',
+          inline: 'nearest',
+        });
+      }
+    });
+  }, [activeId, activeIdx, items.length]);
 
   const handleResizeMouseMove = useCallback(
     (e: MouseEvent) => {
@@ -176,8 +180,12 @@ export const ThumbnailTray: React.FC<ThumbnailTrayProps> = ({
             <div
               key={item.id}
               data-thumb-id={item.id}
-              draggable
+              draggable={editingPosId !== item.id}
               onDragStart={(e) => {
+                if (editingPosId === item.id) {
+                  e.preventDefault();
+                  return;
+                }
                 setDragIdx(idx);
                 e.dataTransfer.effectAllowed = 'move';
               }}
@@ -325,52 +333,69 @@ export const ThumbnailTray: React.FC<ThumbnailTrayProps> = ({
               <div
                 className="thumb-actions"
                 onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
                 style={{
                   position: 'absolute',
                   left: 0,
                   right: 0,
                   bottom: 0,
-                  background: 'rgba(15, 23, 42, 0.88)',
+                  background: 'rgba(15, 23, 42, 0.9)',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'space-around',
+                  justifyContent: 'space-between',
                   padding: '3px 4px',
+                  gap: 2,
                 }}
               >
-                <button
-                  type="button"
-                  disabled={idx === 0}
-                  onClick={() => onMoveStep(idx, -1)}
-                  title="Mover para esquerda"
-                  style={miniActionBtnStyle}
-                >
-                  <ChevronLeft size={13} />
-                </button>
-                <button
-                  type="button"
-                  disabled={idx === items.length - 1}
-                  onClick={() => onMoveStep(idx, 1)}
-                  title="Mover para direita"
-                  style={miniActionBtnStyle}
-                >
-                  <ChevronRight size={13} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDuplicate(item.id)}
-                  title="Duplicar captura"
-                  style={miniActionBtnStyle}
-                >
-                  <Copy size={12} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDelete(item.id)}
-                  title="Remover captura"
-                  style={{ ...miniActionBtnStyle, color: '#f87171' }}
-                >
-                  <Trash2 size={12} />
-                </button>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => onMoveStep(idx, -1)}
+                    title="Mover para esquerda"
+                    style={miniActionBtnStyle}
+                  >
+                    <ChevronLeft size={13} />
+                  </button>
+                  <ThumbnailPositionInput
+                    currentPosition={idx + 1}
+                    totalItems={items.length}
+                    variant="tray"
+                    onCommitPosition={(targetPos) => onMoveToPosition(idx, targetPos)}
+                    onEditingChange={(editing) =>
+                      setEditingPosId((cur) =>
+                        editing ? item.id : cur === item.id ? null : cur
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    disabled={idx === items.length - 1}
+                    onClick={() => onMoveStep(idx, 1)}
+                    title="Mover para direita"
+                    style={miniActionBtnStyle}
+                  >
+                    <ChevronRight size={13} />
+                  </button>
+                </div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  <button
+                    type="button"
+                    onClick={() => onDuplicate(item.id)}
+                    title="Duplicar captura"
+                    style={miniActionBtnStyle}
+                  >
+                    <Copy size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(item.id)}
+                    title="Remover captura"
+                    style={{ ...miniActionBtnStyle, color: '#f87171' }}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
               </div>
             </div>
           );

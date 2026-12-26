@@ -26,8 +26,8 @@ Aplicativo desktop Windows **100% offline** em **Electron + React + TypeScript**
   - **Pastas de Projeto com Salvamento Automático**: cria uma pasta dedicada onde todas as páginas capturadas, anotadas e melhoradas são sincronizadas automaticamente (`001_...png`, `002_...png`).
   - **Projetos Recentes (1 Clique)**: alterne instantaneamente entre projetos na janela inicial ou pelo menu superior **Recentes**.
   - **Importação Nativa de PDF (`PDFium`)**: importe qualquer `.pdf` existente para a bandeja para aplicar recorte em lote, limpeza de fundo, Upscaling por IA e reexportação com novo `_ocr.pdf`.
-  - **Modo Mesa de Luz (Visualização em Grade)**: inspecione dezenas ou centenas de páginas em grade responsiva (*Compacto*, *Médio*, *Grande*), com seleção múltipla (`Ctrl` / `Shift`), reordenação por *drag-and-drop*, ações em lote e duplo clique para edição individual.
-  - **Bandeja Inferior Redimensionável**: altura ajustável com auto-rolagem para a última captura, setas flutuantes laterais e navegação por `PgUp` / `PgDn` / `←` / `→`.
+  - **Modo Mesa de Luz (Visualização em Grade)**: inspecione dezenas ou centenas de páginas em grade responsiva (*Compacto*, *Médio*, *Grande*), com seleção múltipla (`Ctrl` / `Shift`), reordenação por *drag-and-drop* ou **digitação direta do número da posição (`< [N] >`)**, ações em lote e duplo clique para edição individual.
+  - **Bandeja Inferior Redimensionável & Inserção Sequencial**: altura ajustável, inserção automática de novas capturas imediatamente a partir da miniatura selecionada (avançando em sequência), campo numérico `< [N] >` entre as setas para mover páginas instantaneamente, setas flutuantes laterais e navegação por `PgUp` / `PgDn` / `←` / `→`.
 - **Anotações Vetoriais (Estilo Snagit) & Recorte em Lote**:
   - **Setas**, **Caixas de Texto**, **Marca-texto**, **Retângulos**, **Elipses**, **Balões (Callouts)** e **Carimbos Numerados (`1, 2, 3...`) / Símbolos**.
   - **Recorte (`Crop`) Móvel** com `Largura × Altura` exatas aplicável na página atual, nas selecionadas ou em todas as páginas, com Desfazer/Refazer (`Ctrl+Z` / `Ctrl+Y`).

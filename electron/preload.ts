@@ -78,6 +78,9 @@ const api = {
   saveSessionItems: (items: CaptureItem[]): Promise<boolean> =>
     ipcRenderer.invoke('session:saveItems', items),
 
+  setActiveItem: (itemId: string | null): Promise<boolean> =>
+    ipcRenderer.invoke('session:setActiveItem', itemId),
+
   updateCaptureConfig: (config: CaptureConfig): Promise<{ ok: boolean; hotkeyRegistered: boolean }> =>
     ipcRenderer.invoke('capture:updateConfig', config),
 
@@ -182,8 +185,14 @@ const api = {
   cancelOverlay: (): Promise<void> => ipcRenderer.invoke('overlay:cancel'),
 
   // Event listeners
-  onItemCaptured: (cb: (item: CaptureItem) => void) => {
-    const handler = (_e: unknown, item: CaptureItem) => cb(item);
+  onItemCaptured: (
+    cb: (item: CaptureItem, insertAfterId?: string | null) => void
+  ) => {
+    const handler = (
+      _e: unknown,
+      item: CaptureItem,
+      insertAfterId?: string | null
+    ) => cb(item, insertAfterId);
     ipcRenderer.on('capture:newItem', handler);
     return () => {
       ipcRenderer.removeListener('capture:newItem', handler);

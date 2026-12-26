@@ -14,6 +14,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
+import { ThumbnailPositionInput } from './ThumbnailPositionInput';
 import type { CaptureItem } from '../types';
 
 export type GridCardSize = 'compact' | 'medium' | 'large';
@@ -30,6 +31,7 @@ interface LightTableGridProps {
   onOpenSinglePage: (id: string) => void;
   onReorder: (fromIndex: number, toIndex: number) => void;
   onMoveStep: (index: number, delta: -1 | 1) => void;
+  onMoveToPosition: (fromIndex: number, targetOneBasedPosition: number) => void;
   onDuplicate: (id: string) => void;
   onDeleteIds: (ids: string[]) => void;
   onRotateIds: (ids: string[], angle: 90 | -90) => void;
@@ -55,6 +57,7 @@ export const LightTableGrid: React.FC<LightTableGridProps> = ({
   onOpenSinglePage,
   onReorder,
   onMoveStep,
+  onMoveToPosition,
   onDuplicate,
   onDeleteIds,
   onRotateIds,
@@ -66,6 +69,7 @@ export const LightTableGrid: React.FC<LightTableGridProps> = ({
   const [cardSize, setCardSize] = useState<GridCardSize>('medium');
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [overIdx, setOverIdx] = useState<number | null>(null);
+  const [editingPosId, setEditingPosId] = useState<string | null>(null);
 
   const minColWidth =
     cardSize === 'compact' ? 148 : cardSize === 'large' ? 286 : 206;
@@ -307,9 +311,9 @@ export const LightTableGrid: React.FC<LightTableGridProps> = ({
               }}
             >
               <span>
-                Dica: <strong>Arraste</strong> os cartões para reordenar •{' '}
+                Dica: <strong>Arraste</strong> os cartões ou <strong>digite o número entre as setas</strong> para mover •{' '}
                 <strong>Ctrl / Shift + Clique</strong> para seleção múltipla •{' '}
-                <strong>Duplo clique</strong> abre a página para editar ou recortar.
+                <strong>Duplo clique</strong> abre a página para editar.
               </span>
             </div>
 
@@ -332,8 +336,12 @@ export const LightTableGrid: React.FC<LightTableGridProps> = ({
                 return (
                   <div
                     key={item.id}
-                    draggable
+                    draggable={editingPosId !== item.id}
                     onDragStart={(e) => {
+                      if (editingPosId === item.id) {
+                        e.preventDefault();
+                        return;
+                      }
                       setDragIdx(idx);
                       e.dataTransfer.effectAllowed = 'move';
                     }}
@@ -482,12 +490,13 @@ export const LightTableGrid: React.FC<LightTableGridProps> = ({
                     {/* Card Footer Info & Quick Actions */}
                     <div
                       style={{
-                        padding: '7px 10px',
+                        padding: cardSize === 'compact' ? '6px 7px' : '7px 9px',
                         borderTop: '1px solid var(--border)',
                         display: 'flex',
-                        alignItems: 'center',
+                        flexDirection: cardSize === 'compact' ? 'column' : 'row',
+                        alignItems: cardSize === 'compact' ? 'stretch' : 'center',
                         justifyContent: 'space-between',
-                        gap: 6,
+                        gap: cardSize === 'compact' ? 5 : 5,
                         background: isSelected ? 'var(--accent-soft)' : 'var(--bg-surface)',
                       }}
                     >
@@ -511,50 +520,77 @@ export const LightTableGrid: React.FC<LightTableGridProps> = ({
 
                       <div
                         onClick={(e) => e.stopPropagation()}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onDoubleClick={(e) => e.stopPropagation()}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent:
+                            cardSize === 'compact' ? 'space-between' : 'flex-end',
+                          gap: 2,
+                          flexShrink: 0,
+                        }}
                       >
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => onMoveStep(idx, -1)}
-                          title="Mover para antes"
-                          style={cardIconBtnStyle}
-                        >
-                          <ChevronLeft size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === items.length - 1}
-                          onClick={() => onMoveStep(idx, 1)}
-                          title="Mover para depois"
-                          style={cardIconBtnStyle}
-                        >
-                          <ChevronRight size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onOpenSinglePage(item.id)}
-                          title="Abrir página para editar"
-                          style={cardIconBtnStyle}
-                        >
-                          <Maximize2 size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDuplicate(item.id)}
-                          title="Duplicar página"
-                          style={cardIconBtnStyle}
-                        >
-                          <Copy size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteIds([item.id])}
-                          title="Excluir página"
-                          style={{ ...cardIconBtnStyle, color: 'var(--danger)' }}
-                        >
-                          <Trash2 size={12} />
-                        </button>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => onMoveStep(idx, -1)}
+                            title="Mover para antes"
+                            style={cardIconBtnStyle}
+                          >
+                            <ChevronLeft size={13} />
+                          </button>
+                          <ThumbnailPositionInput
+                            currentPosition={idx + 1}
+                            totalItems={items.length}
+                            variant="card"
+                            onCommitPosition={(targetPos) =>
+                              onMoveToPosition(idx, targetPos)
+                            }
+                            onEditingChange={(editing) =>
+                              setEditingPosId((cur) =>
+                                editing ? item.id : cur === item.id ? null : cur
+                              )
+                            }
+                          />
+                          <button
+                            type="button"
+                            disabled={idx === items.length - 1}
+                            onClick={() => onMoveStep(idx, 1)}
+                            title="Mover para depois"
+                            style={cardIconBtnStyle}
+                          >
+                            <ChevronRight size={13} />
+                          </button>
+                        </div>
+
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                          <button
+                            type="button"
+                            onClick={() => onOpenSinglePage(item.id)}
+                            title="Abrir página para editar"
+                            style={cardIconBtnStyle}
+                          >
+                            <Maximize2 size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDuplicate(item.id)}
+                            title="Duplicar página"
+                            style={cardIconBtnStyle}
+                          >
+                            <Copy size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteIds([item.id])}
+                            title="Excluir página"
+                            style={{ ...cardIconBtnStyle, color: 'var(--danger)' }}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -584,7 +620,7 @@ const cardIconBtnStyle: React.CSSProperties = {
   background: 'transparent',
   border: 'none',
   color: 'var(--text-secondary)',
-  padding: 4,
+  padding: 3,
   borderRadius: 4,
   display: 'inline-flex',
   alignItems: 'center',

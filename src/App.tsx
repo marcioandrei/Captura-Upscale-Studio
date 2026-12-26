@@ -115,6 +115,9 @@ export const App: React.FC = () => {
   const [items, setItems] = useState<CaptureItem[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const itemsRef = useRef<CaptureItem[]>([]);
+  itemsRef.current = items;
+  const activeIdRef = useRef<string | null>(null);
 
   // Project & Startup Welcome state
   const [activeProject, setActiveProject] = useState<ActiveProjectInfo | null>(null);
@@ -322,12 +325,29 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const offNew = window.capturaApi.onItemCaptured((newItem) => {
+    const offNew = window.capturaApi.onItemCaptured((newItem, insertAfterId) => {
       setWelcomeOpen(false);
-      setItems((prev) => [...prev, newItem]);
+      const currentList = itemsRef.current;
+      if (currentList.some((x) => x.id === newItem.id)) return;
+
+      const anchor =
+        insertAfterId !== undefined ? insertAfterId : activeIdRef.current;
+      const anchorIdx = anchor
+        ? currentList.findIndex((x) => x.id === anchor)
+        : -1;
+
+      const nextList = [...currentList];
+      const insertIdx = anchorIdx >= 0 ? anchorIdx + 1 : nextList.length;
+      nextList.splice(insertIdx, 0, newItem);
+
+      itemsRef.current = nextList;
+      activeIdRef.current = newItem.id;
+      setItems(nextList);
       setActiveId(newItem.id);
       setSelectedIds([newItem.id]);
-      showToastNotice(`Nova captura adicionada (${newItem.width} × ${newItem.height} px)`);
+      showToastNotice(
+        `Captura inserida na posição #${insertIdx + 1} (${newItem.width} × ${newItem.height} px)`
+      );
     });
 
     const offCfg = window.capturaApi.onCaptureConfigDetected((cfg) => {
@@ -383,6 +403,9 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     setSelectedAnnotationId(null);
+    const currentId = activeItem?.id || null;
+    activeIdRef.current = currentId;
+    void window.capturaApi.setActiveItem(currentId);
   }, [activeItem?.id]);
 
   useEffect(() => {
@@ -570,8 +593,38 @@ export const App: React.FC = () => {
     }
   };
 
+  const insertItemsAfterCurrentSelection = useCallback(
+    (added: CaptureItem[], explicitAnchorId?: string | null) => {
+      if (added.length === 0) return { firstPos: 1, lastPos: 1 };
+      const cur = itemsRef.current;
+      const anchor =
+        explicitAnchorId !== undefined ? explicitAnchorId : activeIdRef.current;
+      const anchorIdx = anchor ? cur.findIndex((x) => x.id === anchor) : -1;
+      const insertIdx = anchorIdx >= 0 ? anchorIdx + 1 : cur.length;
+
+      const next = [...cur];
+      next.splice(insertIdx, 0, ...added);
+      itemsRef.current = next;
+      setItems(next);
+
+      const lastAdded = added[added.length - 1];
+      activeIdRef.current = lastAdded.id;
+      setActiveId(lastAdded.id);
+      setSelectedIds([lastAdded.id]);
+      void window.capturaApi.setActiveItem(lastAdded.id);
+
+      return {
+        firstPos: insertIdx + 1,
+        lastPos: insertIdx + added.length,
+      };
+    },
+    []
+  );
+
   const handleSelectThumbnail = (id: string, e: React.MouseEvent) => {
+    activeIdRef.current = id;
     setActiveId(id);
+    void window.capturaApi.setActiveItem(id);
     if (e.ctrlKey || e.metaKey) {
       setSelectedIds((prev) =>
         prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
@@ -589,33 +642,81 @@ export const App: React.FC = () => {
   };
 
   const handleToggleThumbCheckbox = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
-  };
-
-  const handleReorderTray = (fromIndex: number, toIndex: number) => {
-    setItems((prev) => {
-      const copy = [...prev];
-      const [moved] = copy.splice(fromIndex, 1);
-      copy.splice(toIndex, 0, moved);
-      void window.capturaApi.saveSessionItems(copy);
-      return copy;
+    setSelectedIds((prev) => {
+      const exists = prev.includes(id);
+      const next = exists ? prev.filter((x) => x !== id) : [...prev, id];
+      if (!exists) {
+        activeIdRef.current = id;
+        setActiveId(id);
+        void window.capturaApi.setActiveItem(id);
+      } else if (activeId === id && next.length > 0) {
+        const fallbackId = next[next.length - 1];
+        activeIdRef.current = fallbackId;
+        setActiveId(fallbackId);
+        void window.capturaApi.setActiveItem(fallbackId);
+      }
+      return next;
     });
   };
 
-  const handleMoveStep = (index: number, delta: -1 | 1) => {
-    const target = index + delta;
-    if (target < 0 || target >= items.length) return;
-    handleReorderTray(index, target);
-  };
+  const handleReorderTray = useCallback((fromIndex: number, toIndex: number) => {
+    setItems((prev) => {
+      if (
+        fromIndex < 0 ||
+        fromIndex >= prev.length ||
+        toIndex < 0 ||
+        toIndex >= prev.length ||
+        fromIndex === toIndex
+      ) {
+        return prev;
+      }
+      const copy = [...prev];
+      const [moved] = copy.splice(fromIndex, 1);
+      copy.splice(toIndex, 0, moved);
+      itemsRef.current = copy;
+      void window.capturaApi.saveSessionItems(copy);
+      return copy;
+    });
+  }, []);
+
+  const handleMoveStep = useCallback(
+    (index: number, delta: -1 | 1) => {
+      const target = index + delta;
+      if (target < 0 || target >= itemsRef.current.length) return;
+      handleReorderTray(index, target);
+    },
+    [handleReorderTray]
+  );
+
+  const handleMoveToPosition = useCallback(
+    (fromIndex: number, targetOneBasedPos: number) => {
+      const cur = itemsRef.current;
+      if (fromIndex < 0 || fromIndex >= cur.length || cur.length <= 1) return;
+      const toIndex = Math.max(
+        0,
+        Math.min(cur.length - 1, Math.round(targetOneBasedPos) - 1)
+      );
+      if (toIndex === fromIndex) return;
+      const movedItem = cur[fromIndex];
+      handleReorderTray(fromIndex, toIndex);
+      if (movedItem) {
+        activeIdRef.current = movedItem.id;
+        setActiveId(movedItem.id);
+        setSelectedIds([movedItem.id]);
+        void window.capturaApi.setActiveItem(movedItem.id);
+      }
+      showToastNotice(
+        `Página movida da posição #${fromIndex + 1} para #${toIndex + 1}`
+      );
+    },
+    [handleReorderTray, showToastNotice]
+  );
 
   const handleDuplicateItem = async (id: string) => {
     const dup = await window.capturaApi.duplicateItem(id);
     if (dup) {
-      setItems((prev) => [...prev, dup]);
-      setActiveId(dup.id);
-      setSelectedIds([dup.id]);
+      const { firstPos } = insertItemsAfterCurrentSelection([dup], id);
+      showToastNotice(`Cópia inserida na posição #${firstPos}`);
     }
   };
 
@@ -625,11 +726,24 @@ export const App: React.FC = () => {
       await window.capturaApi.deleteItems(idsToRemove);
       const rmSet = new Set(idsToRemove);
       setItems((prev) => {
+        const oldActiveIdx = activeId
+          ? prev.findIndex((x) => x.id === activeId)
+          : -1;
         const next = prev.filter((i) => !rmSet.has(i.id));
+        itemsRef.current = next;
         if (activeId && rmSet.has(activeId)) {
-          const fallback = next[next.length - 1]?.id || null;
+          let fallback: string | null = null;
+          if (next.length > 0) {
+            const targetIdx = Math.max(
+              0,
+              Math.min(next.length - 1, oldActiveIdx - 1)
+            );
+            fallback = next[targetIdx]?.id || null;
+          }
+          activeIdRef.current = fallback;
           setActiveId(fallback);
           setSelectedIds(fallback ? [fallback] : []);
+          void window.capturaApi.setActiveItem(fallback);
         } else {
           setSelectedIds((s) => s.filter((x) => !rmSet.has(x)));
         }
@@ -656,14 +770,13 @@ export const App: React.FC = () => {
     const added = await window.capturaApi.importImagesDialog(onlyPdf);
     if (added.length > 0) {
       setWelcomeOpen(false);
-      setItems((prev) => [...prev, ...added]);
-      const last = added[added.length - 1];
-      setActiveId(last.id);
-      setSelectedIds([last.id]);
+      const { firstPos, lastPos } = insertItemsAfterCurrentSelection(added);
+      const posLabel =
+        added.length === 1 ? `#${firstPos}` : `#${firstPos} a #${lastPos}`;
       showToastNotice(
         onlyPdf
-          ? `${added.length} página(s) do PDF importada(s) para a bandeja!`
-          : `${added.length} página(s) importada(s) para a bandeja!`
+          ? `${added.length} página(s) do PDF inserida(s) em ${posLabel}!`
+          : `${added.length} página(s) inserida(s) em ${posLabel}!`
       );
     }
   };
@@ -805,10 +918,8 @@ export const App: React.FC = () => {
               const added = await window.capturaApi.importClipboardImage(reader.result);
               if (added) {
                 setWelcomeOpen(false);
-                setItems((prev) => [...prev, added]);
-                setActiveId(added.id);
-                setSelectedIds([added.id]);
-                showToastNotice('Imagem colada para a bandeja!');
+                const { firstPos } = insertItemsAfterCurrentSelection([added]);
+                showToastNotice(`Imagem colada na posição #${firstPos}!`);
               }
             }
           };
@@ -874,11 +985,10 @@ export const App: React.FC = () => {
       const added = await window.capturaApi.importImagePaths(paths);
       if (added.length > 0) {
         setWelcomeOpen(false);
-        setItems((prev) => [...prev, ...added]);
-        const last = added[added.length - 1];
-        setActiveId(last.id);
-        setSelectedIds([last.id]);
-        showToastNotice(`${added.length} arquivo(s) adicionado(s) à bandeja`);
+        const { firstPos, lastPos } = insertItemsAfterCurrentSelection(added);
+        const posLabel =
+          added.length === 1 ? `#${firstPos}` : `#${firstPos} a #${lastPos}`;
+        showToastNotice(`${added.length} arquivo(s) inserido(s) em ${posLabel}`);
       }
     }
   };
@@ -1830,6 +1940,7 @@ export const App: React.FC = () => {
             }}
             onReorder={handleReorderTray}
             onMoveStep={handleMoveStep}
+            onMoveToPosition={handleMoveToPosition}
             onDuplicate={(id) => void handleDuplicateItem(id)}
             onDeleteIds={(ids) => void handleDeleteIds(ids)}
             onRotateIds={(ids, angle) => void handleRotateMany(ids, angle)}
@@ -2458,6 +2569,7 @@ export const App: React.FC = () => {
           onToggleCheckbox={handleToggleThumbCheckbox}
           onReorder={handleReorderTray}
           onMoveStep={handleMoveStep}
+          onMoveToPosition={handleMoveToPosition}
           onDuplicate={(id) => void handleDuplicateItem(id)}
           onDelete={(id) => void handleDeleteIds([id])}
           onImportClick={() => void handleImportDialog(false)}
