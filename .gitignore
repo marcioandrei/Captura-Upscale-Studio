@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-electron/
+release/
+vendor/
+ref/
+docs/_manual_*.html
+*.log
+.DS_Store
+desktop.ini
+Thumbs.db
